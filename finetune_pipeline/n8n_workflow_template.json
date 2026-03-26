@@ -1,0 +1,169 @@
+{
+  "name": "AI Resume Optimizer (Local Model)",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "AI Resume Optimizer",
+        "formDescription": "Paste your resume and job description to get an ATS-optimized resume powered by your local AI model.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Your Resume",
+              "fieldType": "textarea",
+              "requiredField": true,
+              "placeholder": "Paste your full resume text here..."
+            },
+            {
+              "fieldLabel": "Job Description",
+              "fieldType": "textarea",
+              "requiredField": true,
+              "placeholder": "Paste the target job description here..."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.1,
+      "position": [240, 300],
+      "id": "form-trigger",
+      "name": "Resume Input Form"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:8000/compare",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ resume: $json['Your Resume'], job_description: $json['Job Description'] }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300],
+      "id": "optimize-api",
+      "name": "Call Local AI Model"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ {\n  optimized_resume: $json.optimized_resume,\n  original_score: Math.round($json.original_score.overall * 100),\n  optimized_score: Math.round($json.optimized_score.overall * 100),\n  improvement: Math.round($json.score_improvement * 100),\n  keyword_coverage: Math.round($json.optimized_score.keyword_coverage * 100),\n  sections_score: Math.round($json.optimized_score.section_structure * 100),\n  action_verbs: Math.round($json.optimized_score.action_verbs * 100),\n  quantification: Math.round($json.optimized_score.quantification * 100),\n  generation_time: $json.generation_time_seconds\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [700, 300],
+      "id": "format-results",
+      "name": "Format Results"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [920, 200],
+      "id": "save-to-sheets",
+      "name": "Save to Google Sheets",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ '# ATS-Optimized Resume\\n\\n' + '**ATS Score: ' + $json.optimized_score + '/100** (was ' + $json.original_score + '/100, improved by +' + $json.improvement + ' pts)\\n\\n' + '## Score Breakdown\\n- Keywords: ' + $json.keyword_coverage + '%\\n- Sections: ' + $json.sections_score + '%\\n- Action Verbs: ' + $json.action_verbs + '%\\n- Metrics: ' + $json.quantification + '%\\n\\n---\\n\\n' + $json.optimized_resume }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/markdown"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [920, 400],
+      "id": "respond-webhook",
+      "name": "Return Optimized Resume"
+    }
+  ],
+  "connections": {
+    "Resume Input Form": {
+      "main": [
+        [
+          {
+            "node": "Call Local AI Model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Local AI Model": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Results": {
+      "main": [
+        [
+          {
+            "node": "Save to Google Sheets",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Return Optimized Resume",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "local-resume-optimizer"
+  },
+  "tags": [
+    {
+      "name": "AI Resume",
+      "id": "1"
+    }
+  ]
+}
