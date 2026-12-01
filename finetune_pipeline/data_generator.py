@@ -515,7 +515,7 @@ Output ONLY a JSON object with keys: weak_resume, job_description, optimized_res
 No markdown, no code blocks, no explanation."""
 
             payload = json.dumps({
-                "model": "claude-sonnet-4-20250514",
+                "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
                 "max_tokens": 3000,
                 "messages": [{"role": "user", "content": prompt}],
             }).encode('utf-8')
