@@ -102,10 +102,8 @@ def main():
     out_dir = args.out_dir or tempfile.mkdtemp(prefix='ats_')
     os.makedirs(out_dir, exist_ok=True)
 
-    # api_key='' keeps the skill fully local and deterministic (rule-based mode),
-    # even if ANTHROPIC_API_KEY happens to be set in the environment.
-    pipeline = ResumeOptimizationPipeline(api_key=None)
-    pipeline.generator.api_key = ''
+    # Rule-based mode only: fully local and deterministic, no network calls.
+    pipeline = ResumeOptimizationPipeline(offline=True)
     with contextlib.redirect_stdout(sys.stderr):
         results = pipeline.run(resume_text, jd_text, output_dir=out_dir)
 
