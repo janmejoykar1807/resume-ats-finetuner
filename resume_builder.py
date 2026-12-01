@@ -49,6 +49,19 @@ except ImportError:
     print("  Install with: pip install python-docx")
 
 
+# Generic JD words that are not skills; kept out of keyword suggestions.
+GENERIC_JD_WORDS = {'experience','build','deploy','senior','models','tools','data',
+                    'product','learning','machine','engineering','frameworks','plus',
+                    'best','capabilities','high','strong','including','related','field',
+                    'scientist','recommendations','cloud','production','systems','year','years'}
+
+
+def is_meaningful_keyword(kw: str) -> bool:
+    """True if a keyword/phrase is worth suggesting (no generic word in it)."""
+    generic = GENERIC_JD_WORDS | JDAnalyzer.STOP_WORDS
+    return len(kw) > 3 and not any(part in generic for part in kw.lower().split())
+
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # MODULE 1: RESUME PARSER
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -84,7 +97,9 @@ class ResumeParser:
     
     # Patterns for extracting contact information
     EMAIL_PATTERN    = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
-    PHONE_PATTERN    = r'(?:\+?\d{1,3}[-.\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4}'
+    # Starts at an optional "+" or digit/paren, allows separators, ends on a digit.
+    # Handles US "(940) 555-0123" and international "+91 98765 43210" without truncating.
+    PHONE_PATTERN    = r'(?:\+|\()?\d[\d\s().-]{7,}\d'
     LINKEDIN_PATTERN = r'(?:linkedin\.com/in/|linkedin:\s*)([a-zA-Z0-9_-]+)'
     GITHUB_PATTERN   = r'(?:github\.com/|github:\s*)([a-zA-Z0-9_-]+)'
     
@@ -389,7 +404,9 @@ class SemanticMatcher:
             ngram_range=(1, 2),     # Capture single words AND two-word phrases
             max_features=500,       # Limit vocabulary size
             min_df=1,
-            max_df=0.95,
+            # Only 2 documents are fitted (resume, JD). Any max_df < 1.0 drops every
+            # term the two share, which forces similarity to 0 and hides all matches.
+            max_df=1.0,
         ) if HAS_SKLEARN else None
     
     def compute_similarity(self, resume_text: str, jd_text: str) -> dict:
@@ -690,7 +707,7 @@ class ATSScorer:
         recs = []
         
         if subscores['keyword_match']['score'] < 70:
-            missing = semantic.get('missing_keywords', [])[:5]
+            missing = [kw for kw in semantic.get('missing_keywords', []) if is_meaningful_keyword(kw)][:5]
             if missing:
                 recs.append(f"Add these missing JD keywords: {', '.join(missing)}")
         
@@ -739,7 +756,7 @@ class ResumeGenerator:
     
     HOW IT WORKS (rule-based fallback):
     - Restructures sections in ATS-preferred order
-    - Injects missing keywords into relevant sections
+    - Lists missing JD keywords as suggestions (never adds unverified skills)
     - Enhances bullet points with action verbs
     - Adds a tailored summary section
     
@@ -749,14 +766,20 @@ class ResumeGenerator:
     This is Retrieval-Augmented Generation in its simplest form!
     """
     
-    def __init__(self, api_key: str = None):
+    # Override with the ANTHROPIC_MODEL env var when this model is retired.
+    DEFAULT_MODEL = "claude-sonnet-5-5"
+    
+    def __init__(self, api_key: str = None, model: str = None):
         self.api_key = api_key or os.environ.get('ANTHROPIC_API_KEY', '')
+        self.model = model or os.environ.get('ANTHROPIC_MODEL', self.DEFAULT_MODEL)
+        self.suggested_keywords = []
     
     def generate(self, parsed_resume: dict, jd_analysis: dict, semantic_match: dict) -> str:
         """
         Generate an optimized resume.
         Falls back to rule-based if no API key is configured.
         """
+        self.suggested_keywords = []
         if self.api_key:
             try:
                 return self._llm_generate(parsed_resume, jd_analysis, semantic_match)
@@ -796,7 +819,7 @@ RULES:
 7. Use clean plain text formatting (no tables, columns, or special characters)."""
 
         payload = json.dumps({
-            "model": "claude-sonnet-4-20250514",
+            "model": self.model,
             "max_tokens": 4000,
             "messages": [{"role": "user", "content": prompt}],
         }).encode('utf-8')
@@ -856,22 +879,11 @@ RULES:
                 f"challenging role."
             )
         
-        # Inject missing keywords into summary (only meaningful multi-char technical terms)
-        generic_words = {'experience','build','deploy','senior','models','tools','data',
-                        'product','learning','machine','engineering','frameworks','plus',
-                        'best','capabilities','high','strong','including','related','field'}
-        meaningful_missing = [kw for kw in missing_kw if kw.lower() not in generic_words and len(kw) > 3]
-        added = 0
-        for kw in meaningful_missing[:3]:
-            if kw.lower() not in summary.lower():
-                if added == 0:
-                    summary = summary.rstrip('.') + f". Experienced in {kw}"
-                else:
-                    summary += f", {kw}"
-                added += 1
-        if added > 0:
-            summary += "."
-        
+        # Missing keywords are NOT written into the resume: claiming experience the
+        # candidate never listed would be fabrication. They are surfaced instead as
+        # suggestions (see self.suggested_keywords) for the user to add only if true.
+        self.suggested_keywords = [kw for kw in missing_kw if is_meaningful_keyword(kw)][:10]
+
         output_parts.append(f"\nPROFESSIONAL SUMMARY\n{summary}")
         
         # ── Experience ──
@@ -890,7 +902,11 @@ RULES:
                     bullet_text = re.sub(r'^[•\-\*▪►→]\s*', '', stripped)
                     # If doesn't start with action verb, add one
                     first_word = bullet_text.split()[0] if bullet_text.split() else ''
-                    if first_word.lower() not in [v.lower() for v in ATSScorer.ACTION_VERBS]:
+                    # Past-tense verbs ("Performed", "Supported") already lead the bullet;
+                    # prefixing another verb would produce "Led performed ...".
+                    already_verb = first_word.lower().endswith('ed') or \
+                        first_word.lower() in [v.lower() for v in ATSScorer.ACTION_VERBS]
+                    if first_word and not already_verb:
                         bullet_text = f"{action_verbs[verb_idx % len(action_verbs)]} {bullet_text[0].lower()}{bullet_text[1:]}"
                         verb_idx += 1
                     enhanced_lines.append(f"  - {bullet_text}")
@@ -911,14 +927,23 @@ RULES:
         all_skills = set()
         if skills:
             # Extract existing skill names
-            for token in re.split(r'[,|•\-\n]', skills):
-                token = token.strip()
+            # Split on list separators only; a hyphen inside a name ("scikit-learn") is not one.
+            for token in re.split(r'[,|•\n]', skills):
+                token = re.sub(r'^[-*▪►→]\s*', '', token.strip()).strip()
                 if token and len(token) > 1:
                     all_skills.add(token)
+        resume_lower = parsed_resume.get('raw_text', '').lower()
+        existing_lower = ' | '.join(all_skills).lower()
         for hs in hard_skills[:15]:
-            if hs.lower() not in skill_blacklist and len(hs) > 2:
-                # Only add if it looks like a real skill/technology name
-                all_skills.add(hs.title() if len(hs) > 3 and hs.islower() else hs)
+            if hs.lower() in skill_blacklist or len(hs) <= 2:
+                continue
+            # Only list a JD skill if the resume already mentions it (truthful), and
+            # skip fragments of skills already listed (e.g. "power" from "Power BI").
+            if not re.search(rf'\b{re.escape(hs.lower())}\b', resume_lower):
+                continue
+            if re.search(rf'\b{re.escape(hs.lower())}\b', existing_lower):
+                continue
+            all_skills.add(hs.title() if len(hs) > 3 and hs.islower() else hs)
         
         # Remove any single generic words that slipped through
         all_skills = {s for s in all_skills if s.lower() not in skill_blacklist and len(s.strip()) > 1}
@@ -1204,6 +1229,7 @@ class ResumeOptimizationPipeline:
             'optimized_text': optimized_text,
             'docx_path': exported_path,
             'txt_path': txt_path,
+            'suggested_keywords': self.generator.suggested_keywords,
         }
     
     def _print_summary(self, before, after, orig_match, opt_match, jd):
@@ -1229,6 +1255,11 @@ class ResumeOptimizationPipeline:
             sign = '+' if change > 0 else ''
             label = dim.replace('_', ' ').title()
             print(f"  {label:<22} {b:>7} {a:>7} {sign}{change:>7}")
+        
+        # Keywords the JD wants but the resume doesn't show (add only if true)
+        if self.generator.suggested_keywords:
+            print(f"\n  KEYWORDS TO CONSIDER (add only if you have this experience):")
+            print("  " + ", ".join(self.generator.suggested_keywords))
         
         # Recommendations
         if after['recommendations']:

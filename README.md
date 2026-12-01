@@ -24,6 +24,7 @@ An end-to-end ML pipeline that generates synthetic training data, fine-tunes a F
 - **FastAPI deployment** with 6 endpoints + Swagger docs — plug into n8n, Zapier, or any HTTP client
 - **Interactive Jupyter tutorial** — 34 cells walking through every ML concept step by step
 - **$0 per inference** after training — runs 100% locally on your GPU
+- **Agent skill included** — use the ATS checker straight from Claude Code, Codex, or Cursor
 
 ## Architecture
 
@@ -75,6 +76,23 @@ python resume_builder.py
 # Paste resume → paste JD → get optimized resume + DOCX
 ```
 
+### Option D: Agent Skill (Claude Code, Codex, Cursor)
+
+```bash
+pip install scikit-learn numpy python-docx
+python agent_skill/ats-resume-optimizer/scripts/ats_check.py --resume resume.txt --jd job.txt
+# Add --optimize --out-dir ./out for a rewritten .txt + .docx, or --format json
+```
+
+Build a self-contained zip for upload to a skills marketplace:
+
+```bash
+python agent_skill/package_skill.py   # → dist/ats-resume-optimizer.zip
+```
+
+The optimizer never adds skills you didn't list. Missing job-description keywords
+are shown as suggestions to add only if they're true.
+
 ## Project Structure
 
 ```
@@ -96,6 +114,10 @@ resume-ats-finetuner/
 │
 ├── web_app/
 │   └── ats-resume-optimizer.jsx            # React UI with Claude API
+│
+├── agent_skill/
+│   ├── ats-resume-optimizer/               # Agent skill (SKILL.md + CLI)
+│   └── package_skill.py                    # Builds dist/ats-resume-optimizer.zip
 │
 ├── docs/
 │   ├── AI_Resume_Builder_Complete_Guide.pdf # 13-page printable guide
@@ -148,11 +170,21 @@ python api_server.py
 | `/compare` | POST | Before/after with score delta |
 | `/analyze-jd` | POST | Extract JD keywords |
 | `/health` | GET | Health check |
-| `/docs` | GET | Interactive Swagger UI |
+| `/model-info` | GET | Loaded model details |
+
+Interactive Swagger docs are served at `/docs`.
 
 ## n8n Integration
 
 Import `finetune_pipeline/n8n_workflow_template.json` into n8n for automated resume optimization with web forms, Google Sheets logging, and email alerts. See [API_N8N_GUIDE.md](docs/API_N8N_GUIDE.md) for setup.
+
+## Configuration
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | `resume_builder.py`, `data_generator.py` | Optional: LLM rewriting and LLM-augmented training data |
+| `ANTHROPIC_MODEL` | same | Optional: override the Claude model (default `claude-sonnet-5-5`) |
+| `MODEL_DIR` | `api_server.py` | Path to your fine-tuned model (default `./finetuned_resume_model`) |
 
 ## Tech Stack
 

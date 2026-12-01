@@ -4,7 +4,7 @@ Tests all modules with sample resume and JD data.
 """
 import os
 import sys
-sys.path.insert(0, '/home/claude')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from resume_builder import (
     ResumeParser, JDAnalyzer, SemanticMatcher, ATSScorer,
@@ -89,7 +89,7 @@ Nice to Have:
 """
 
 def main():
-    output_dir = '/home/claude/demo_output'
+    output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'demo_output')
     os.makedirs(output_dir, exist_ok=True)
 
     pipeline = ResumeOptimizationPipeline(api_key=None)  # Rule-based mode
