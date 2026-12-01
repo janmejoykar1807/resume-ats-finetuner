@@ -204,7 +204,7 @@ export default function ATSResumeOptimizer() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-5-5",
           max_tokens: 4000,
           system: `You are an expert ATS (Applicant Tracking System) resume optimizer. Your job is to rewrite the user's resume to maximize ATS compatibility for the given job description.
 
