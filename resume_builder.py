@@ -769,8 +769,9 @@ class ResumeGenerator:
     # Override with the ANTHROPIC_MODEL env var when this model is retired.
     DEFAULT_MODEL = "claude-sonnet-5-5"
     
-    def __init__(self, api_key: str = None, model: str = None):
-        self.api_key = api_key or os.environ.get('ANTHROPIC_API_KEY', '')
+    def __init__(self, api_key: str = None, model: str = None, offline: bool = False):
+        # offline=True never reads ANTHROPIC_API_KEY and never calls the API.
+        self.api_key = '' if offline else (api_key or os.environ.get('ANTHROPIC_API_KEY', ''))
         self.model = model or os.environ.get('ANTHROPIC_MODEL', self.DEFAULT_MODEL)
         self.suggested_keywords = []
     
@@ -1143,12 +1144,12 @@ class ResumeOptimizationPipeline:
     and generation logic ARE the learned intelligence.
     """
     
-    def __init__(self, api_key: str = None):
+    def __init__(self, api_key: str = None, offline: bool = False):
         self.parser = ResumeParser()
         self.jd_analyzer = JDAnalyzer()
         self.matcher = SemanticMatcher()
         self.scorer = ATSScorer()
-        self.generator = ResumeGenerator(api_key=api_key)
+        self.generator = ResumeGenerator(api_key=api_key, offline=offline)
         self.exporter = DOCXExporter()
     
     def run(self, resume_text: str, jd_text: str, output_dir: str = '.') -> dict:
