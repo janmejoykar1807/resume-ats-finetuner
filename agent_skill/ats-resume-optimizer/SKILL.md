@@ -9,6 +9,12 @@ Scores how well a resume matches a job description the way applicant tracking
 systems screen candidates, and lists concrete, truthful fixes. It runs fully
 locally: no API key, GPU, or network access is needed.
 
+## Privacy and access
+
+- Runs offline: no network access, no API key, and no environment variables are read.
+- Reads only the resume and job description files you pass in.
+- Writes files only when you add `--optimize`, and only to `--out-dir` (default: a temp folder).
+
 ## When to use
 
 - The user shares a resume and a job description and asks how well they match.
@@ -70,4 +76,4 @@ pip install scikit-learn numpy python-docx
 - **Consider adding (only if true):** databricks, mlops
 ```
 
-Source and full fine-tuning pipeline (FLAN-T5): https://github.com/janmejoykar1807/resume-ats-finetuner
+Open source. The full project also includes a FLAN-T5 fine-tuning pipeline.
